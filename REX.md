@@ -1,288 +1,150 @@
-# Dossier REX - Mise en place DevOps de Weeb
-
-## Introduction
-
-Ce dossier présente l'avancement DevOps réalisé sur le backend de l'application
-Weeb. L'application est un backend Django utilisant Django REST Framework. Elle
-gère des comptes utilisateurs avec authentification JWT ainsi que des articles
-de blog.
-
-Le périmètre décrit ici correspond uniquement aux travaux effectivement
-réalisés : ajout de tests, containerisation Docker et mise en place d'une
-intégration continue avec GitHub Actions. Le déploiement public, le monitoring
-et le déploiement continu ne sont pas encore réalisés.
+# REX - Partie DevOps du backend Weeb
 
 ## 1. Situation initiale
 
-Au début du travail, l'application fonctionnait localement avec le serveur de
-développement Django et une base SQLite. Le projet comportait les applications
-`accounts` et `blog`.
+Weeb est une API developpee avec Django et Django REST Framework.
+Elle contient deux parties principales :
 
-Les principales fonctionnalités existantes étaient :
+- `accounts` pour les utilisateurs et l'authentification JWT ;
+- `blog` pour la gestion des articles.
 
-- inscription d'un utilisateur ;
-- connexion avec des tokens JWT ;
-- réinitialisation du mot de passe ;
-- création et consultation d'articles ;
-- gestion du statut publié ou non publié d'un article.
+Au depart, l'application fonctionnait seulement en local avec SQLite.
+Les tests n'etaient pas encore automatises et le projet ne possedait pas
+d'environnement d'execution reproductible.
 
-Les principales limites étaient :
+## 2. Outils choisis
 
-- aucun test automatisé réellement exécuté ;
-- aucune image Docker ;
-- aucun pipeline CI/CD ;
-- aucune URL publique ;
-- aucun système de monitoring ;
-- une configuration encore orientée développement local.
+Les outils utilises sont :
 
-L'objectif DevOps est donc de rendre les vérifications reproductibles et de
-préparer l'application à un déploiement fiable.
+- **Django Test Framework** pour tester l'API ;
+- **Docker** pour emballer l'application dans un conteneur ;
+- **Gunicorn** pour demarrer Django ;
+- **GitHub Actions** pour executer automatiquement les verifications.
 
-## 2. Stratégie DevOps
+Ces outils sont adaptes au projet et permettent de verifier le code avant
+sa livraison.
 
-La stratégie retenue est progressive :
+## 3. Tests
 
-1. tester les fonctionnalités principales ;
-2. créer une image Docker reproductible ;
-3. automatiser les vérifications avec GitHub Actions ;
-4. préparer ensuite le déploiement et le monitoring.
-
-Les outils choisis sont :
-
-- **Django REST Framework** pour l'API ;
-- **Django Test Framework** et `APITestCase` pour les tests ;
-- **Docker** pour isoler l'environnement d'exécution ;
-- **Gunicorn** pour servir Django dans le conteneur ;
-- **GitHub Actions** pour exécuter automatiquement la CI.
-
-GitHub Actions est adapté car le projet est versionné sur GitHub. Docker permet
-de vérifier que l'application peut être reconstruite dans un environnement
-indépendant du poste du développeur.
-
-## 3. Tests automatisés
-
-Les tests sont répartis dans :
+Les tests se trouvent dans :
 
 - `accounts/tests.py` ;
 - `blog/tests.py`.
 
-Les tests de l'application `accounts` vérifient :
+Ils verifient notamment :
 
-- qu'une inscription valide crée bien un utilisateur ;
-- que le compte créé est inactif en attente de validation ;
-- que le mot de passe est correctement enregistré ;
-- qu'une adresse email déjà utilisée est refusée.
+- la creation d'un utilisateur ;
+- le refus d'un email deja utilise ;
+- la creation d'un article ;
+- l'association d'un article avec son auteur ;
+- l'affichage des articles publies ;
+- la non-visibilite des articles non publies.
 
-Les tests de l'application `blog` vérifient :
-
-- qu'un utilisateur non connecté peut consulter les articles publiés ;
-- qu'un article non publié n'apparaît pas dans la liste publique ;
-- qu'un utilisateur authentifié peut créer un article ;
-- que l'article créé est associé au bon auteur.
-
-La commande utilisée est :
+Pour lancer les tests :
 
 ```powershell
 python manage.py test
 ```
 
-Cette commande crée une base de test temporaire, exécute les tests puis
-supprime cette base. Les tests ne modifient donc pas la base SQLite de
-développement.
+La commande cree une base temporaire, lance les tests, puis supprime cette
+base. La base locale n'est donc pas modifiee.
 
-## 4. Containerisation
+## 4. Docker
 
-Le backend est conteneurisé avec `Dockerfile`.
+Le fichier `Dockerfile` permet de creer une image de l'application.
 
-Le fonctionnement est le suivant :
+Il realise les actions suivantes :
 
-1. partir d'une image légère `python:3.13-slim` ;
-2. définir `/app` comme répertoire de travail ;
-3. copier `requirements.txt` ;
-4. installer les dépendances Python ;
-5. copier le code source ;
-6. collecter les fichiers statiques ;
-7. exposer le port `8000` ;
-8. appliquer les migrations puis lancer Gunicorn.
+1. utilise Python 3.13 ;
+2. installe les dependances ;
+3. copie le projet ;
+4. collecte les fichiers statiques ;
+5. applique les migrations ;
+6. demarre Django avec Gunicorn sur le port 8000.
 
-La commande de démarrage du conteneur est équivalente à :
+Le fichier `.dockerignore` exclut les fichiers inutiles comme `.venv`,
+`.git`, les fichiers temporaires et la base SQLite locale.
 
-```text
-python manage.py migrate --noinput
-gunicorn weeb_backend.wsgi:application --bind 0.0.0.0:8000 --workers 2
-```
-
-Le fichier `.dockerignore` exclut les éléments inutiles ou spécifiques à la
-machine locale, notamment `.venv`, `.git`, les fichiers Python temporaires et
-la base SQLite locale.
-
-Le frontend n'est pas conteneurisé dans ce dépôt, car ce dépôt contient
-uniquement le backend. Il pourra être déployé séparément avec une plateforme
-adaptée à sa technologie.
-
-## 5. Validation de l'image Docker
-
-L'image est construite avec :
+Construire l'image :
 
 ```powershell
 docker build -t weeb-backend .
 ```
 
-Un conteneur est ensuite lancé avec :
+Demarrer un conteneur :
 
 ```powershell
 docker run --name weeb-backend-test -p 8000:8000 weeb-backend
 ```
 
-L'API est vérifiée avec l'URL :
+L'API est ensuite accessible ici :
 
 ```text
 http://localhost:8000/api/blog/articles/
 ```
 
-La réponse HTTP obtenue est `200`. Cela confirme que :
+## 5. Validation Docker
 
-- l'image est correctement construite ;
-- Gunicorn démarre ;
-- les migrations sont exécutées ;
-- Django répond dans le conteneur ;
-- l'endpoint des articles est accessible.
+La construction de l'image a reussi.
+Le conteneur a demarre Gunicorn et a applique les migrations.
+L'endpoint des articles a repondu avec le statut HTTP `200`.
+
+Cela confirme que l'application peut etre reconstruite et executee dans un
+environnement independant de l'installation locale.
 
 ## 6. Pipeline GitHub Actions
 
 Le workflow se trouve dans `.github/workflows/ci.yml`.
 
-Il se déclenche :
+Il se lance lors :
 
-- lors d'un push sur la branche `master` ;
-- lors d'une Pull Request.
+- d'un push sur `master` ;
+- d'une Pull Request.
 
-Le pipeline comporte deux jobs.
+Le premier job :
 
-### Job 1 : vérification et tests
+1. installe Python ;
+2. installe les dependances ;
+3. verifie la configuration Django ;
+4. applique les migrations ;
+5. lance les tests.
 
-Ce job :
+Le deuxieme job construit l'image Docker.
+Il depend du premier job, donc l'image n'est construite que si les tests
+reussissent.
 
-1. récupère le dépôt ;
-2. installe Python 3.13 ;
-3. installe les dépendances ;
-4. exécute `python manage.py check` ;
-5. applique les migrations ;
-6. exécute `python manage.py test`.
+## 7. Indicateurs de qualite
 
-### Job 2 : build Docker
+Les indicateurs principaux sont :
 
-Le deuxième job dépend du premier grâce à :
+- nombre de tests reussis ;
+- reussite de `manage.py check` ;
+- reussite du build Docker ;
+- temps d'execution du pipeline ;
+- absence d'erreurs bloquantes dans les logs.
 
-```yaml
-needs: test
-```
+Ces indicateurs permettent de verifier la qualite du code et la
+reproductibilite de l'application.
 
-Le build Docker ne commence donc que si la configuration Django et les tests
-réussissent. Il exécute :
+## 8. Organisation du travail
 
-```text
-docker build --tag weeb-backend:${{ github.sha }} .
-```
+Le travail a ete realise progressivement :
 
-Cette organisation évite de construire une image à partir d'un code qui ne
-passe pas les tests.
+1. observation de la structure du projet ;
+2. ajout des tests ;
+3. creation de l'image Docker ;
+4. test du conteneur ;
+5. creation du workflow GitHub Actions ;
+6. validation locale des commandes du pipeline.
 
-## 7. Déploiement
+Cette methode permet de verifier chaque changement avant de passer au suivant.
 
-Le déploiement public n'est pas encore réalisé à ce stade. Aucune URL publique
-ne doit donc être annoncée.
+## 9. Retour d'experience
 
-La prochaine étape sera de choisir et configurer une plateforme, par exemple
-Render, afin d'héberger l'image Docker. Il faudra alors :
+Les tests permettent de detecter les erreurs avant la livraison.
+Docker permet d'utiliser le meme environnement sur plusieurs machines.
+GitHub Actions automatise les verifications apres chaque modification du code.
 
-- créer le service web ;
-- définir les variables d'environnement ;
-- configurer une base de données persistante ;
-- ajouter un health check ;
-- connecter le déploiement au pipeline GitHub Actions.
-
-Les offres gratuites peuvent imposer une mise en veille, des ressources
-limitées et une latence au premier appel.
-
-## 8. Monitoring
-
-Le monitoring n'est pas encore implémenté.
-
-La solution prévue est d'ajouter un endpoint `/health/` qui vérifiera que
-l'application répond et que la base de données est accessible. Cet endpoint
-pourra ensuite être utilisé par la plateforme d'hébergement ou par un service
-de surveillance externe.
-
-Les indicateurs envisagés sont :
-
-- disponibilité du service ;
-- temps de réponse ;
-- erreurs HTTP 5xx ;
-- consommation CPU et mémoire ;
-- état de la connexion à la base de données.
-
-## 9. Réflexion sur les ressources et l'énergie
-
-La containerisation utilise l'image légère `python:3.13-slim`, ce qui limite la
-taille de l'image et le temps de téléchargement. Le nombre de workers Gunicorn
-est limité à deux pour rester adapté à une petite application.
-
-Le monitoring devra éviter des vérifications trop fréquentes. Une fréquence
-raisonnable permettra de détecter les pannes sans générer de requêtes inutiles.
-L'utilisation d'une offre gratuite peut réduire la consommation permanente,
-mais la mise en veille peut augmenter le temps de réponse au réveil.
-
-## 10. Indicateurs de qualité
-
-Les indicateurs retenus sont :
-
-- **réussite de la CI** : vérifie que le code respecte les contrôles ;
-- **nombre de tests réussis** : mesure la stabilité des fonctionnalités
-  principales ;
-- **réussite du build Docker** : vérifie que le livrable est reconstructible ;
-- **durée du pipeline** : mesure le temps de feedback pour les développeurs ;
-- **disponibilité HTTP** : sera utilisée après le déploiement ;
-- **taux d'erreurs 5xx** : permettra de détecter les incidents en production.
-
-Ces indicateurs combinent qualité du code, reproductibilité et fonctionnement
-réel du service.
-
-## 11. Organisation du projet
-
-Le travail a été réalisé par tranches :
-
-1. audit du dépôt et identification de l'architecture ;
-2. ajout et exécution des tests ;
-3. création et validation de l'image Docker ;
-4. ajout du workflow GitHub Actions.
-
-Cette organisation permet de valider chaque étape avant de commencer la
-suivante et limite les modifications difficiles à diagnostiquer.
-
-## 12. Axes d'amélioration
-
-Les prochaines améliorations sont :
-
-- déployer le backend sur Render ou une plateforme équivalente ;
-- utiliser PostgreSQL en production au lieu de SQLite ;
-- ajouter un endpoint de santé ;
-- connecter un outil de monitoring et d'alerte ;
-- ajouter une couverture de tests mesurée ;
-- ajouter un scan de sécurité des dépendances ;
-- ajouter un scan de l'image Docker ;
-- séparer éventuellement les migrations du démarrage de l'application ;
-- déployer le frontend et configurer précisément le CORS.
-
-## 13. Retour d'expérience
-
-Cette première partie du travail a permis de comprendre la différence entre le
-code applicatif et son cycle de livraison. Les tests vérifient les parcours
-fonctionnels principaux. Docker garantit que le backend peut être exécuté dans
-un environnement standardisé. GitHub Actions automatise les contrôles afin
-qu'une modification soit vérifiée avant d'être considérée comme livrable.
-
-La solution reste incomplète tant que le backend n'est pas accessible sur une
-URL publique et qu'aucun système d'alerte n'est configuré. Le prochain enjeu
-sera donc de passer de l'intégration continue au déploiement continu, puis
-d'observer le comportement de l'application en ligne.
+La principale lecon est qu'un projet DevOps ne consiste pas seulement a
+developper une fonctionnalite : il faut aussi pouvoir la tester, la reconstruire
+et verifier automatiquement qu'elle fonctionne.
