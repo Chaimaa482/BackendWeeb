@@ -1,7 +1,5 @@
-Set-Content -Encoding ascii .gitignore @"
 .venv/
 __pycache__/
 *.pyc
 db.sqlite3
 .env
-"@
